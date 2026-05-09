@@ -1,0 +1,126 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
+
+  --animate-aurora-drift: aurora-drift 22s ease-in-out infinite;
+  --animate-float-slow: float-slow 7s ease-in-out infinite;
+  --animate-pulse-glow: pulse-glow 4s ease-in-out infinite;
+  --animate-gradient-shift: gradient-shift 8s ease infinite;
+  --animate-fade-in-up: fade-in-up 0.7s ease-out both;
+}
+
+:root {
+  --radius: 1rem;
+
+  --background: oklch(0.13 0.02 295);
+  --foreground: oklch(0.96 0.01 300);
+
+  --brand: oklch(0.72 0.20 305);
+  --brand-foreground: oklch(0.10 0.02 295);
+  --brand-soft: oklch(0.30 0.10 305);
+
+  --gradient-brand: linear-gradient(135deg, oklch(0.78 0.18 295) 0%, oklch(0.60 0.24 312) 100%);
+  --gradient-bg: radial-gradient(ellipse at 20% 0%, oklch(0.20 0.05 300) 0%, oklch(0.10 0.02 295) 60%);
+  --shadow-brand: 0 20px 60px -20px oklch(0.60 0.24 312 / 0.65);
+
+  --card: oklch(0.17 0.025 295);
+  --card-foreground: oklch(0.96 0.01 300);
+  --popover: oklch(0.17 0.025 295);
+  --popover-foreground: oklch(0.96 0.01 300);
+  --primary: oklch(0.72 0.20 305);
+  --primary-foreground: oklch(0.10 0.02 295);
+  --secondary: oklch(0.22 0.04 295);
+  --secondary-foreground: oklch(0.96 0.01 300);
+  --muted: oklch(0.22 0.04 295);
+  --muted-foreground: oklch(0.70 0.04 300);
+  --accent: oklch(0.30 0.10 305);
+  --accent-foreground: oklch(0.95 0.05 300);
+  --destructive: oklch(0.62 0.24 25);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.28 0.04 295);
+  --input: oklch(0.24 0.04 295);
+  --ring: oklch(0.72 0.20 305);
+  --sidebar: oklch(0.13 0.02 295);
+  --sidebar-foreground: oklch(0.96 0.01 300);
+  --sidebar-primary: oklch(0.72 0.20 305);
+  --sidebar-primary-foreground: oklch(0.10 0.02 295);
+  --sidebar-accent: oklch(0.30 0.10 305);
+  --sidebar-accent-foreground: oklch(0.95 0.05 300);
+  --sidebar-border: oklch(0.28 0.04 295);
+  --sidebar-ring: oklch(0.72 0.20 305);
+}
+
+html { color-scheme: dark; }
+
+@keyframes aurora-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(6%, -8%, 0) scale(1.15); }
+  66% { transform: translate3d(-8%, 6%, 0) scale(0.92); }
+}
+
+@keyframes float-slow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-14px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.06); }
+}
+
+@keyframes gradient-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-feature-settings: "ss01", "cv11";
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reduce-motion-aware,
+  .reduce-motion-aware * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "%23tanstack-start-plugin-adapters": {
+    "file": "assets/__23tanstack-start-plugin-adapters-Cwee5PKy.js",
+    "name": "__23tanstack-start-plugin-adapters",
+    "src": "%23tanstack-start-plugin-adapters",
+    "isDynamicEntry": true
+  },
+  "C:/Users/morte/Downloads/fucking perc.su/src/styles.css": {
+    "file": "assets/styles-BVzxSWgp.css",
+    "src": "C:/Users/morte/Downloads/fucking perc.su/src/styles.css"
+  },
+  "_SiteHeader-YKnL7pTb.js": {
+    "file": "assets/SiteHeader-YKnL7pTb.js",
+    "name": "SiteHeader",
+    "imports": [
+      "_worker-entry-B9xRvkcZ.js",
+      "_router-CzGhkmUN.js"
+    ],
+    "assets": [
+      "assets/perc-logo-BuJewREU.png"
+    ]
+  },
+  "_router-CzGhkmUN.js": {
+    "file": "assets/router-CzGhkmUN.js",
+    "name": "router",
+    "isDynamicEntry": true,
+    "imports": [
+      "_worker-entry-B9xRvkcZ.js"
+    ],
+    "dynamicImports": [
+      "src/routes/documentation.tsx?tsr-split=component",
+      "src/routes/index.tsx?tsr-split=component"
+    ],
+    "assets": [
+      "assets/styles-BVzxSWgp.css"
+    ]
+  },
+  "_worker-entry-B9xRvkcZ.js": {
+    "file": "assets/worker-entry-B9xRvkcZ.js",
+    "name": "worker-entry",
+    "dynamicImports": [
+      "tanstack-start-manifest:v",
+      "_router-CzGhkmUN.js",
+      "node_modules/@tanstack/react-start/dist/plugin/default-entry/start.ts",
+      "%23tanstack-start-plugin-adapters"
+    ]
+  },
+  "node_modules/@tanstack/react-start/dist/plugin/default-entry/start.ts": {
+    "file": "assets/start-HYkvq4Ni.js",
+    "name": "start",
+    "src": "node_modules/@tanstack/react-start/dist/plugin/default-entry/start.ts",
+    "isDynamicEntry": true
+  },
+  "src/assets/executor-preview.png": {
+    "file": "assets/executor-preview-f-s-osNX.png",
+    "src": "src/assets/executor-preview.png"
+  },
+  "src/assets/perc-logo.png": {
+    "file": "assets/perc-logo-BuJewREU.png",
+    "src": "src/assets/perc-logo.png"
+  },
+  "src/assets/tiki-tiki.mp3": {
+    "file": "assets/tiki-tiki-ki8Y1tVl.mp3",
+    "src": "src/assets/tiki-tiki.mp3"
+  },
+  "src/routes/documentation.tsx?tsr-split=component": {
+    "file": "assets/documentation-CxBlcAw2.js",
+    "name": "documentation",
+    "src": "src/routes/documentation.tsx?tsr-split=component",
+    "isDynamicEntry": true,
+    "imports": [
+      "_worker-entry-B9xRvkcZ.js",
+      "_SiteHeader-YKnL7pTb.js",
+      "_router-CzGhkmUN.js"
+    ]
+  },
+  "src/routes/index.tsx?tsr-split=component": {
+    "file": "assets/index-waf5HfpY.js",
+    "name": "index",
+    "src": "src/routes/index.tsx?tsr-split=component",
+    "isDynamicEntry": true,
+    "imports": [
+      "_worker-entry-B9xRvkcZ.js",
+      "_SiteHeader-YKnL7pTb.js",
+      "_router-CzGhkmUN.js"
+    ],
+    "assets": [
+      "assets/executor-preview-f-s-osNX.png",
+      "assets/tiki-tiki-ki8Y1tVl.mp3"
+    ]
+  },
+  "tanstack-start-manifest:v": {
+    "file": "assets/_tanstack-start-manifest_v-B1R3a9Rk.js",
+    "name": "_tanstack-start-manifest_v",
+    "src": "tanstack-start-manifest:v",
+    "isDynamicEntry": true
+  },
+  "virtual:cloudflare/worker-entry": {
+    "file": "index.js",
+    "name": "index",
+    "src": "virtual:cloudflare/worker-entry",
+    "isEntry": true,
+    "imports": [
+      "_worker-entry-B9xRvkcZ.js"
+    ]
+  }
+}
