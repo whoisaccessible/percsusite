@@ -1,0 +1,91 @@
+{
+  "dataDir": "./data",
+
+  "poll": {
+    "intervalSeconds": 60,
+    "jitterSeconds": 10,
+    "listingDepth": 10,
+    "spacingMs": 1500
+  },
+
+  "source": {
+    "type": "roblox",
+    "timeoutMs": 15000,
+    "retries": 2,
+    "cookie": null
+  },
+
+  "server": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 8787,
+    "token": null
+  },
+
+  "alerts": {
+    "minSamplesForRecordLow": 20,
+    "percentDropWindowHours": 24,
+    "percentDropThreshold": 10,
+    "rapidDrop": { "windowMinutes": 20, "percent": 5 },
+    "smart": {
+      "enabled": true,
+      "belowAveragePercent": 5,
+      "minCheapListings": 3,
+      "listingBandPercent": 1.5
+    },
+    "cooldownMinutes": { "watch": 120, "interesting": 60, "buy_zone": 30, "critical": 10 }
+  },
+
+  "notifications": {
+    "console": { "enabled": true, "minLevel": "watch" },
+    "desktop": { "enabled": true, "minLevel": "interesting" },
+    "sound": { "enabled": true, "minLevel": "buy_zone", "command": null },
+
+    "webhook": {
+      "enabled": false,
+      "minLevel": "buy_zone",
+      "url": "https://discord.com/api/webhooks/...",
+      "format": "discord"
+    },
+
+    "push": {
+      "enabled": false,
+      "minLevel": "buy_zone",
+      "provider": "ntfy",
+      "ntfy": { "server": "https://ntfy.sh", "topic": "my-private-limited-topic", "token": null },
+      "pushover": { "token": null, "user": null }
+    },
+
+    "phone": {
+      "enabled": false,
+      "minLevel": "critical",
+      "provider": "twilio",
+      "dryRun": false,
+      "repeatMessage": 2,
+      "maxCallsPerDay": 6,
+      "minMinutesBetweenCalls": 15,
+      "quietHours": { "enabled": true, "start": 1, "end": 7 },
+      "quietHoursOverridePercent": 15,
+      "twilio": {
+        "accountSid": null,
+        "authToken": null,
+        "from": "+15550001111",
+        "to": "+4790000000",
+        "voice": "Polly.Joanna",
+        "language": "en-US",
+        "timeout": 30
+      },
+      "custom": {
+        "url": null,
+        "method": "POST",
+        "headers": {},
+        "bodyTemplate": "{\"to\":\"{{to}}\",\"message\":\"{{message}}\"}",
+        "to": null
+      }
+    }
+  },
+
+  "watchlist": [
+    { "id": 1365767, "name": "8-Bit Tabby Cat", "target": 7300, "buyZone": 7000, "critical": 6500 }
+  ]
+}

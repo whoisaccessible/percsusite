@@ -1,0 +1,20 @@
+{
+  "name": "limited-watcher",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Monitoring and alerting tool for Roblox Limited prices. Monitoring only - it never buys anything.",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "bin": {
+    "limited-watcher": "./bin/watcher.js"
+  },
+  "scripts": {
+    "start": "node bin/watcher.js start",
+    "collect": "node bin/watcher.js collect --once",
+    "demo": "node bin/watcher.js demo --days 14 && node bin/watcher.js start --no-collect",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {}
+}

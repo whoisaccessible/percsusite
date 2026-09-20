@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Roblox Limited Watcher</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>📉</text></svg>"
+    />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">◆</span>
+        <h1>ROBLOX LIMITED WATCHER</h1>
+      </div>
+      <div class="topbar-right">
+        <span id="status" class="status">connecting…</span>
+        <button id="collect" type="button" class="button">Collect now</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Watchlist</h2>
+          <button id="toggle-add" type="button" class="button ghost">+ Add item</button>
+        </div>
+        <form id="add-form" class="add-form" hidden>
+          <input name="id" inputmode="numeric" placeholder="Asset id (e.g. 1365767)" required />
+          <input name="name" placeholder="Name (e.g. 8-Bit Tabby Cat)" required />
+          <input name="target" inputmode="numeric" placeholder="Watch price" />
+          <input name="buyZone" inputmode="numeric" placeholder="Buy zone" />
+          <input name="critical" inputmode="numeric" placeholder="Critical" />
+          <button type="submit" class="button">Add</button>
+        </form>
+        <div id="items" class="items"></div>
+      </section>
+
+      <section class="panel" id="detail-panel" hidden>
+        <div class="panel-head">
+          <h2 id="detail-title">Item</h2>
+          <div class="ranges" id="ranges">
+            <button type="button" data-range="1h">1h</button>
+            <button type="button" data-range="6h">6h</button>
+            <button type="button" data-range="24h" class="active">24h</button>
+            <button type="button" data-range="7d">7d</button>
+            <button type="button" data-range="30d">30d</button>
+          </div>
+        </div>
+
+        <div class="detail-grid">
+          <div class="stats" id="detail-stats"></div>
+          <div class="chart-wrap"><div id="chart"></div></div>
+        </div>
+
+        <form id="threshold-form" class="threshold-form">
+          <label>Watch price <input name="target" inputmode="numeric" /></label>
+          <label>Buy zone <input name="buyZone" inputmode="numeric" /></label>
+          <label>Critical <input name="critical" inputmode="numeric" /></label>
+          <button type="submit" class="button">Save thresholds</button>
+          <button type="button" class="button danger" id="remove-item">Remove</button>
+        </form>
+
+        <div class="analysis-grid">
+          <div class="card">
+            <h3>Average price by hour</h3>
+            <p class="muted">Hour-of-day needs days of data, so this always looks at the last 30 days.</p>
+            <p class="verdict" id="hourly-verdict"></p>
+            <div id="hourly"></div>
+          </div>
+          <div class="card">
+            <h3>Price distribution</h3>
+            <p class="muted">Where the price has actually spent its time. Not a recommendation.</p>
+            <div id="distribution"></div>
+          </div>
+          <div class="card">
+            <h3>Market velocity</h3>
+            <div id="velocity"></div>
+          </div>
+          <div class="card">
+            <h3>Cheapest listings</h3>
+            <div id="listings"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Alerts</h2>
+          <span class="muted" id="phone-status"></span>
+        </div>
+        <div id="alerts" class="alerts"></div>
+      </section>
+    </main>
+
+    <footer>
+      Monitoring only — this tool never buys, lists or trades anything. You get the alert, you decide.
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
