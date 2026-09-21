@@ -119,6 +119,22 @@ input:focus { outline: none; border-color: var(--accent); }
 .verdict.insufficient_data { color: var(--muted); font-style: italic; }
 .muted { color: var(--muted); font-size: 12px; }
 
+.tag {
+  display: inline-block;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-left: 6px;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.tag.projected { color: var(--critical); border-color: var(--critical); }
+.tag.rare { color: var(--accent); border-color: var(--accent); }
+.tag.hyped { color: var(--interesting); border-color: var(--interesting); }
+
 .bars { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
 .bar-row { display: grid; grid-template-columns: 58px 1fr 76px; gap: 8px; align-items: center; }
 .bar-track { display: block; width: 100%; }

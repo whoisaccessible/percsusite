@@ -4,6 +4,7 @@ import { Store } from "./db.js";
 import { loadConfig, validateConfig } from "./config.js";
 import { createRobloxSource } from "./sources/roblox.js";
 import { createSimulatorSource } from "./sources/simulator.js";
+import { createRolimonsSource } from "./sources/rolimons.js";
 import { createNotifier } from "./notify/index.js";
 import { Collector } from "./collector.js";
 import { createDashboardServer } from "./server.js";
@@ -26,13 +27,21 @@ export function createRuntime(options = {}) {
       ? createSimulatorSource({ config })
       : createRobloxSource({ config, fetchImpl: options.fetchImpl ?? fetch });
 
+  // Rolimons is an enrichment layer, never the price source: it knows values
+  // and completed sales, not the current cheapest listing.
+  const rolimons =
+    config.rolimons?.enabled && config.source.type !== "simulator"
+      ? createRolimonsSource({ config, fetchImpl: options.fetchImpl ?? fetch })
+      : null;
+
   const notifier = createNotifier({ store, config, fetchImpl: options.fetchImpl ?? fetch });
-  const collector = new Collector({ store, config, source, notifier });
+  const collector = new Collector({ store, config, source, notifier, rolimons });
 
   return {
     config,
     store,
     source,
+    rolimons,
     notifier,
     collector,
     createServer: () => createDashboardServer({ store, config, collector, notifier }),

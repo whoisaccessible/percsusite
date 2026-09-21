@@ -15,6 +15,16 @@
     "cookie": null
   },
 
+  "rolimons": {
+    "enabled": true,
+    "itemDetailsUrl": "https://www.rolimons.com/itemapi/itemdetails",
+    "activityUrl": "https://www.rolimons.com/api/activity",
+    "itemDetailsIntervalSeconds": 300,
+    "activityIntervalSeconds": 60,
+    "timeoutMs": 15000,
+    "trackSales": true
+  },
+
   "server": {
     "enabled": true,
     "host": "127.0.0.1",
@@ -33,6 +43,8 @@
       "minCheapListings": 3,
       "listingBandPercent": 1.5
     },
+    "valueGap": { "enabled": true, "percent": 10, "ignoreProjected": true },
+    "saleInZone": { "enabled": true },
     "cooldownMinutes": { "watch": 120, "interesting": 60, "buy_zone": 30, "critical": 10 }
   },
 

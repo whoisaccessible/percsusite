@@ -23,7 +23,7 @@ Commands
   start                       collect on a schedule and serve the dashboard
   collect [--once]            run one collection round (or loop without the dashboard)
   add <assetId> [options]     add an item to the watchlist
-  search <keyword>            look up asset ids by name
+  search <keyword>            look up asset ids by name (via Rolimons)
   list                        show the watchlist
   set <assetId> [options]     change thresholds
   remove <assetId>            remove an item and its history
@@ -140,12 +140,19 @@ async function main() {
     case "search": {
       const keyword = positionals.slice(1).join(" ");
       if (!keyword) throw new Error("usage: watcher search <keyword>");
-      const results = await source.search(keyword);
+      // Rolimons resolves names without a Roblox cookie, so prefer it.
+      const finder = runtime.rolimons ?? source;
+      const results = await finder.search(keyword);
       if (!results.length) process.stdout.write("no matches\n");
       for (const result of results) {
+        const extra = [
+          result.lowestPrice ? `lowest ${robux(result.lowestPrice)}` : null,
+          result.rap ? `RAP ${robux(result.rap)}` : null,
+          result.value ? `value ${robux(result.value)}` : null,
+        ].filter(Boolean);
         process.stdout.write(
           `${String(result.id).padEnd(12)} ${result.name}` +
-            (result.lowestPrice ? `  (lowest ${robux(result.lowestPrice)})` : "") +
+            (extra.length ? `  (${extra.join(" · ")})` : "") +
             "\n",
         );
       }
@@ -278,15 +285,49 @@ async function main() {
 async function seedDemo(runtime, { days, intraday, intervalMinutes }) {
   const { store, config } = runtime;
   const demoItems = [
-    { id: 1365767, name: "8-Bit Tabby Cat", base: 7900, target: 7300, buyZone: 7000, critical: 6500 },
-    { id: 1285307, name: "Fall Fairy", base: 4200, target: 3900, buyZone: 3700, critical: 3400 },
-    { id: 1272714, name: "Black Iron Commando", base: 22000, target: 20500, buyZone: 19500, critical: 18000 },
-    { id: 1031429, name: "Pinstripe Fedora", base: 15500, target: 14500, buyZone: 13800, critical: 12500 },
+    {
+      id: 1365767,
+      name: "8-Bit Tabby Cat",
+      base: 7900,
+      target: 7300,
+      buyZone: 7000,
+      critical: 6500,
+      meta: { value: 8100, rap: 7353, demand: "High", trend: "Stable", rare: true, acronym: "8BIT" },
+    },
+    {
+      id: 1285307,
+      name: "Fall Fairy",
+      base: 4200,
+      target: 3900,
+      buyZone: 3700,
+      critical: 3400,
+      meta: { value: 4000, rap: 4150, demand: "Low", trend: "Lowering", projected: true },
+    },
+    {
+      id: 1272714,
+      name: "Black Iron Commando",
+      base: 22000,
+      target: 20500,
+      buyZone: 19500,
+      critical: 18000,
+      meta: { value: 23500, rap: 21800, demand: "Amazing", trend: "Raising", rare: true, hyped: true },
+    },
+    {
+      id: 1031429,
+      name: "Pinstripe Fedora",
+      base: 15500,
+      target: 14500,
+      buyZone: 13800,
+      critical: 12500,
+      meta: { value: 15000, rap: 14900, demand: "Normal", trend: "Stable" },
+    },
   ];
   const engine = new AlertEngine({ store, config });
 
   for (const demo of demoItems) {
     const item = store.upsertItem(demo);
+    // Stand-in for the Rolimons layer, which the simulator source does not call.
+    if (demo.meta) store.upsertItemMeta(item.id, demo.meta, "simulator");
     const series = generateSeries({
       base: demo.base,
       days,
@@ -302,9 +343,24 @@ async function seedDemo(runtime, { days, intraday, intervalMinutes }) {
       engine.run({ item, snapshot: { ...point, ...stored }, statsBefore, previous });
       previous = { ts: stored.ts, price: point.price };
     }
+    // Synthetic sales, as the Rolimons activity feed would have reported them.
+    // RAP is the mean of the last 10 sales, so each sale nudges it by a tenth
+    // of the gap - the same mechanic the sale price is recovered from.
+    let rap = demo.meta?.rap ?? demo.base;
+    const sales = series
+      .filter((_point, index) => index % 7 === 3)
+      .map((point, index) => {
+        const price = Math.round(point.price * (1 + (index % 5) * 0.004));
+        const oldRap = rap;
+        rap = Math.round(oldRap + (price - oldRap) / 10);
+        return { ts: point.ts, price, oldRap, newRap: rap, uaid: `demo-${demo.id}-${index}` };
+      });
+    store.insertSales(item.id, sales, "simulator");
+
     const stats = store.getStats(item.id);
     process.stdout.write(
-      `seeded ${item.name}: ${series.length} snapshots, low ${robux(stats.lowest)}, high ${robux(stats.highest)}\n`,
+      `seeded ${item.name}: ${series.length} snapshots, ${sales.length} sales, ` +
+        `low ${robux(stats.lowest)}, high ${robux(stats.highest)}\n`,
     );
   }
   process.stdout.write(
@@ -315,7 +371,7 @@ async function seedDemo(runtime, { days, intraday, intervalMinutes }) {
 
 /** @param {ReturnType<import("../src/analytics.js").buildItemAnalytics>} analytics */
 function printReport(analytics) {
-  const { item, latest, stats, window24h, changes, hourly, distribution, velocity } = analytics;
+  const { item, latest, stats, window24h, changes, hourly, distribution, velocity, meta } = analytics;
   const line = "─".repeat(52);
   const out = [];
   out.push(line);
@@ -323,6 +379,14 @@ function printReport(analytics) {
   out.push(line);
   out.push(`  Current       ${robux(latest?.price)}`);
   out.push(`  RAP           ${robux(latest?.rap)}`);
+  if (meta) {
+    const flags = [meta.projected && "PROJECTED", meta.rare && "rare", meta.hyped && "hyped"]
+      .filter(Boolean)
+      .join(" · ");
+    out.push(`  Value         ${robux(meta.value)}${flags ? `   [${flags}]` : ""}`);
+    if (analytics.valueGap) out.push(`  vs value      ${percent(analytics.valueGap.percent)}`);
+    out.push(`  Demand/Trend  ${meta.demand ?? "—"} / ${meta.trend ?? "—"}`);
+  }
   out.push(
     `  Lowest        ${robux(stats.lowest)}${stats.lowestAt ? `   (${new Date(stats.lowestAt).toLocaleString()})` : ""}`,
   );
@@ -365,6 +429,17 @@ function printReport(analytics) {
     );
   }
   out.push("");
+  const sales24h = analytics.saleVelocity?.["24h"];
+  const sales7d = analytics.saleVelocity?.["7d"];
+  if (sales24h?.count || sales7d?.count) {
+    out.push("  Observed sales (Rolimons)");
+    out.push(`  last 24h             ${sales24h.count} sales, median ${robux(sales24h.medianPrice)}`);
+    out.push(`  last 7d              ${sales7d.count} sales, ${sales7d.inZone} inside your zone`);
+    for (const sale of (analytics.sales ?? []).slice(0, 5)) {
+      out.push(`    ${new Date(sale.ts).toLocaleString()}  ${robux(sale.price)}`);
+    }
+    out.push("");
+  }
   out.push("  Market velocity");
   if (velocity.observed) {
     out.push(`  listings gone (7d)   ${velocity.observed}`);

@@ -4,6 +4,10 @@
  *
  *   source -> store -> alert engine -> notifier
  *
+ * When Rolimons is enabled it is folded in once per round (one request covers
+ * every item): community value, demand, trend and the projected/hyped/rare
+ * flags, plus observed sales recovered from the public activity feed.
+ *
  * It polls. It never buys, lists or trades anything.
  */
 
@@ -15,14 +19,16 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class Collector extends EventEmitter {
   /**
-   * @param {{store:import("./db.js").Store, config:any, source:any, notifier:any}} options
+   * @param {{store:import("./db.js").Store, config:any, source:any,
+   *          notifier:any, rolimons?:any}} options
    */
-  constructor({ store, config, source, notifier }) {
+  constructor({ store, config, source, notifier, rolimons }) {
     super();
     this.store = store;
     this.config = config;
     this.source = source;
     this.notifier = notifier;
+    this.rolimons = rolimons ?? null;
     this.engine = new AlertEngine({ store, config });
     this.timer = null;
     this.running = false;
@@ -30,8 +36,41 @@ export class Collector extends EventEmitter {
     this.lastError = null;
   }
 
-  /** One observation of one item, all the way through to notifications. */
-  async collectItem(item) {
+  /**
+   * Community data and observed sales for a whole round. One Rolimons request
+   * covers every item, so this is done once per round, not once per item.
+   * @param {Array<any>} items
+   */
+  async fetchEnrichment(items) {
+    if (!this.rolimons || this.config.rolimons?.enabled === false) return null;
+    const ids = items.map((item) => item.id);
+    const [details, sales] = await Promise.all([
+      this.rolimons.itemDetails().catch((error) => {
+        log.warn(`rolimons details unavailable: ${error.message}`);
+        return new Map();
+      }),
+      this.config.rolimons?.trackSales === false
+        ? Promise.resolve([])
+        : this.rolimons.recentSales({ itemIds: ids }).catch((error) => {
+            log.warn(`rolimons activity unavailable: ${error.message}`);
+            return [];
+          }),
+    ]);
+    const salesByItem = new Map();
+    for (const sale of sales) {
+      if (!salesByItem.has(sale.itemId)) salesByItem.set(sale.itemId, []);
+      salesByItem.get(sale.itemId).push(sale);
+    }
+    return { details, salesByItem };
+  }
+
+  /**
+   * One observation of one item, all the way through to notifications.
+   * @param {any} item
+   * @param {{details: Map<number, any>, salesByItem: Map<number, any[]>}|null} [enrichment]
+   */
+  async collectItem(item, enrichment) {
+    const context = enrichment === undefined ? await this.fetchEnrichment([item]) : enrichment;
     const statsBefore = this.store.getStats(item.id);
     const previous = this.store.latestSnapshot(item.id);
 
@@ -61,9 +100,26 @@ export class Collector extends EventEmitter {
       Object.assign(item, this.store.updateItem(item.id, patch));
     }
 
+    // Rolimons enrichment: community value first, then any sales we had not
+    // recorded before - those are what the sale-in-zone rule reacts to.
+    let meta = null;
+    let newSales = [];
+    const detail = context?.details?.get(item.id) ?? null;
+    if (detail) {
+      meta = this.store.upsertItemMeta(item.id, detail);
+      if (detail.name && /^item-\d+$/.test(item.name)) {
+        Object.assign(item, this.store.updateItem(item.id, { name: detail.name }));
+      }
+    }
+    const observedSales = context?.salesByItem?.get(item.id) ?? [];
+    if (observedSales.length) {
+      newSales = this.store.insertSales(item.id, observedSales);
+      if (newSales.length) this.emit("sales", { item, sales: newSales });
+    }
+
     this.emit("snapshot", { item, snapshot });
 
-    const alerts = this.engine.run({ item, snapshot, statsBefore, previous });
+    const alerts = this.engine.run({ item, snapshot, statsBefore, previous, meta, newSales });
     for (const alert of alerts) {
       const deliveries = await this.notifier.dispatch(alert, item);
       this.emit("alert", { item, alert, deliveries });
@@ -78,10 +134,11 @@ export class Collector extends EventEmitter {
       log.warn("watchlist is empty - add an item with `watcher add`");
       return [];
     }
+    const enrichment = await this.fetchEnrichment(items);
     const results = [];
     for (const [index, item] of items.entries()) {
       try {
-        const result = await this.collectItem(item);
+        const result = await this.collectItem(item, enrichment);
         results.push({ item, ...result });
         log.info(
           `${item.name}: ${result.snapshot.price} R$` +

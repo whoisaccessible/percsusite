@@ -229,3 +229,68 @@ test("messages match the formats the watcher promises", () => {
   assert.match(formatSpoken(recordLow, item), /new record low of 6,950 robux/);
   assert.doesNotMatch(formatSpoken(recordLow, item), /[🚨🟡]/, "spoken text carries no emoji");
 });
+
+test("a price far below the Rolimons value raises a value gap alert", () => {
+  const meta = { value: 8100, projected: false, demand: "High", trend: "Stable" };
+  const alerts = evaluate(
+    context({
+      snapshot: { ts: 1, price: 7000 },
+      meta,
+      item: { ...item, target: null, buyZone: null, critical: null },
+    }),
+  );
+  const gap = alerts.find((alert) => alert.type === "value_gap");
+  assert.ok(gap);
+  assert.equal(gap.referencePrice, 8100);
+  assert.ok(gap.changePercent < -13 && gap.changePercent > -14);
+  assert.match(gap.message, /below its Rolimons value of 8,100 R\$ \(demand: High, trend: Stable\)/);
+});
+
+test("projected items are left out of the value comparison", () => {
+  const meta = { value: 8100, projected: true, demand: "Amazing", trend: "Raising" };
+  const alerts = evaluate(
+    context({
+      snapshot: { ts: 1, price: 7000 },
+      meta,
+      item: { ...item, target: null, buyZone: null, critical: null },
+    }),
+  );
+  assert.equal(
+    alerts.find((alert) => alert.type === "value_gap"),
+    undefined,
+  );
+});
+
+test("every alert carries the projected flag, and the message warns about it", () => {
+  const meta = { value: 8100, projected: true, demand: null, trend: null };
+  const [alert] = evaluate(context({ snapshot: { ts: 1, price: 6490 }, meta }));
+  assert.equal(alert.payload.projected, true);
+  assert.match(formatAlert(alert, item), /flags this item as projected/);
+});
+
+test("a sale inside the buy zone is reported with the cheapest sale price", () => {
+  const alerts = evaluate(
+    context({
+      snapshot: { ts: 1, price: 7900 },
+      newSales: [
+        { ts: 1, price: 6950 },
+        { ts: 2, price: 6800 },
+        { ts: 3, price: 7500 },
+      ],
+    }),
+  );
+  const sale = alerts.find((alert) => alert.type === "sale_in_zone");
+  assert.ok(sale);
+  assert.equal(sale.price, 6800, "the cheapest sale in the zone leads");
+  assert.equal(sale.referencePrice, 7000, "compared against the buy zone");
+  assert.equal(sale.payload.sales, 2);
+  assert.match(sale.message, /2 copies of 8-Bit Tabby Cat just sold at 6,800 R\$/);
+});
+
+test("sales above the zone raise nothing", () => {
+  const alerts = evaluate(context({ snapshot: { ts: 1, price: 7900 }, newSales: [{ ts: 1, price: 7800 }] }));
+  assert.equal(
+    alerts.find((alert) => alert.type === "sale_in_zone"),
+    undefined,
+  );
+});

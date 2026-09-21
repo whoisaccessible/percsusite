@@ -274,6 +274,48 @@ export function marketVelocity(vanished, options = {}) {
   };
 }
 
+/**
+ * Sales-based velocity, from the sales Rolimons' activity feed gave us. This
+ * works without a Roblox cookie, unlike the listing-based velocity above.
+ * @param {Array<{ts:number, price:number}>} sales
+ * @param {{now?:number, windowMs?:number, zone?:number|null}} [options]
+ */
+export function saleVelocity(sales, options = {}) {
+  const now = options.now ?? Date.now();
+  const windowMs = options.windowMs ?? DAY_MS;
+  const within = sales.filter((sale) => sale.ts >= now - windowMs);
+  if (!within.length) {
+    return { count: 0, perHour: 0, medianPrice: null, low: null, high: null, inZone: 0, windowMs };
+  }
+  const prices = within.map((sale) => sale.price);
+  return {
+    count: within.length,
+    perHour: Number((within.length / (windowMs / HOUR_MS)).toFixed(2)),
+    medianPrice: Math.round(median(prices)),
+    low: Math.min(...prices),
+    high: Math.max(...prices),
+    inZone: options.zone ? within.filter((sale) => sale.price <= options.zone).length : 0,
+    windowMs,
+  };
+}
+
+/**
+ * Where the current price sits relative to the Rolimons community value.
+ * Returns null when there is no value, or when the item is projected and the
+ * caller asked to ignore those - a projected item's value is the unreliable
+ * part, so reporting a gap against it would be misleading.
+ * @param {number|null} price @param {any} meta
+ */
+export function valueGap(price, meta, { ignoreProjected = false } = {}) {
+  if (!meta?.value || price === null || price === undefined) return null;
+  if (ignoreProjected && meta.projected) return null;
+  return {
+    value: meta.value,
+    percent: Number((((price - meta.value) / meta.value) * 100).toFixed(2)),
+    projected: Boolean(meta.projected),
+  };
+}
+
 /** Change over a window, for the dashboard's 1h / 24h / 7d deltas. */
 export function changeOver(snapshots, windowMs, now = Date.now()) {
   const within = snapshots.filter(
@@ -307,11 +349,23 @@ export function buildItemAnalytics(store, item, options = {}) {
   const hourlySince = hourlyWindowMs === Number.MAX_SAFE_INTEGER ? 0 : now - hourlyWindowMs;
   const hourlyHistory = hourlySince < since ? store.history(item.id, hourlySince) : history;
 
+  const meta = store.getItemMeta(item.id);
+  const sales = store.salesSince(item.id, now - 7 * DAY_MS, 200);
+  const zone = item.buyZone ?? item.target ?? null;
+
   return {
     item,
     latest,
     stats,
+    meta,
     window24h: day,
+    valueGap: valueGap(latest?.price ?? null, meta),
+    sales: sales.slice(0, 25),
+    saleVelocity: {
+      "24h": saleVelocity(sales, { now, windowMs: DAY_MS, zone }),
+      "7d": saleVelocity(sales, { now, windowMs: 7 * DAY_MS, zone }),
+    },
+    salesWindow24h: store.salesWindow(item.id, now - DAY_MS, now),
     changes: {
       "1h": changeOver(history, HOUR_MS, now),
       "24h": changeOver(history, DAY_MS, now),

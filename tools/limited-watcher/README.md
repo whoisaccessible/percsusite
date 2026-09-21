@@ -11,9 +11,9 @@ actually calling you — when the price moves into a zone you care about.
 > get the alert; you decide and you buy manually.
 
 ```
-             Roblox price endpoints
-                       │
-                       ▼
+   Roblox price endpoints      Rolimons (values + sale feed)
+                       │        │
+                       ▼        ▼
                  Data collector            (src/collector.js)
                        │
                        ▼
@@ -85,6 +85,45 @@ Previous low: 7,000 R$
 New low: 6,950 R$
 ```
 
+## Rolimons
+
+Rolimons fills the two gaps the Roblox endpoints leave: what the community
+thinks an item is worth, and what copies actually sold for. It is enrichment,
+never the price source — Rolimons does not publish the current cheapest
+listing, so the lowest-listing price always comes from Roblox.
+
+| What | Endpoint | Notes |
+| --- | --- | --- |
+| value, demand, trend, projected/hyped/rare | `www.rolimons.com/itemapi/itemdetails` | one request covers every limited; documented at 1 request/minute and cached server side, so the watcher refreshes every 5 minutes (`itemDetailsIntervalSeconds`, minimum 60) |
+| observed sales | `www.rolimons.com/api/activity` | the public sale feed, polled once a round |
+
+RAP is the mean of an item's last 10 sales, so a sale's price can be recovered
+from how RAP moved: `price = 10 × (newRap − oldRap) + oldRap`. Both RAP values
+are rounded before publication, so a recovered price is good to about ±5 R$ —
+enough to see what the item is trading at, not an exact receipt.
+
+That gives you, **without a Roblox cookie**:
+
+- **Recent sales** per item, stored in the `sales` table and shown on the
+  dashboard and in `watcher report`.
+- **Sales-based market velocity** — sales per hour, median sale price, and how
+  many sales landed inside your buy zone — alongside the listing-based velocity
+  that does need a cookie.
+- **Two extra alerts**: `value_gap` (price ≥10% below the community value) and
+  `sale_in_zone` (a copy just sold at or below your buy zone — the market is
+  trading where you want to buy, even if no listing is left).
+- **Projected warnings.** Every alert for an item Rolimons flags as projected
+  carries a line saying so, and `value_gap` skips projected items entirely:
+  their value is exactly the part that is unreliable.
+- **Name lookup** — `watcher search "tabby"` resolves an asset id from the
+  Rolimons item list, no Roblox catalog request needed.
+
+Values, demand and trend are community-maintained third-party opinions, not
+market facts. Record lows stay based on prices this tool observed itself —
+that is the point of collecting your own history. Turn the whole layer off with
+`rolimons.enabled: false` or `WATCHER_ROLIMONS=0`; only the two read-only
+endpoints above are used, never the trade-ad ones.
+
 ## Alert types
 
 | Type | Fires when |
@@ -94,6 +133,8 @@ New low: 6,950 R$
 | `percent_drop` | the price is ≥ 10% (configurable) below the 24h high |
 | `rapid_drop` | the price fell ≥ 5% inside 20 minutes — `⚠️ RAPID DROP -8.9% in 14 minutes` |
 | `smart` | the price is below the 24h average *and* several cheap listings are stacked up: *"8-Bit is 6.8% below its 24h average and currently has 3 listings below 7,100 R$"* |
+| `value_gap` | the price is ≥10% below the Rolimons community value (projected items excluded) |
+| `sale_in_zone` | an observed sale happened at or below your buy zone |
 | `price_move` | ordinary movement, so the 🟢 feed is not empty |
 
 Record lows are deliberately based on **your own collected history**, not on a
@@ -168,10 +209,11 @@ the phone only rings for 🔴.
 
 ## Dashboard
 
-`http://127.0.0.1:8787` — watchlist cards with current price, RAP, observed low,
-24h high and your zones; a price chart with 1h / 6h / 24h / 7d / 30d ranges and
+`http://127.0.0.1:8787` — watchlist cards with current price, RAP, Rolimons
+value, observed low, 24h high, sales in the last day and your zones; a price chart with 1h / 6h / 24h / 7d / 30d ranges and
 your zone lines drawn in; hour-of-day analysis; price distribution; market
-velocity; the cheapest listings; and a live alert feed (server-sent events).
+velocity; the cheapest listings; recent sales; and a live alert feed
+(server-sent events). Projected, rare and hyped items are badged.
 Thresholds are editable inline, and items can be added or removed there.
 
 It binds to localhost. If you expose it, set `server.token` (or `WATCHER_TOKEN`)
@@ -257,7 +299,8 @@ prices never end up in your real record lows.
 | --- | --- | --- |
 | GET | `/api/state` | watchlist, latest snapshots, stats, recent alerts, phone status |
 | GET | `/api/items/{id}/history?range=24h` | raw snapshots |
-| GET | `/api/items/{id}/analytics?range=7d` | stats, hourly test, distribution, velocity |
+| GET | `/api/items/{id}/analytics?range=7d` | stats, hourly test, distribution, velocity, community value, sales |
+| GET | `/api/items/{id}/sales?range=7d` | observed sales |
 | GET | `/api/alerts?limit=50` | alert log |
 | POST | `/api/items` | add an item |
 | PATCH | `/api/items/{id}` | change thresholds / name / enabled |
@@ -274,6 +317,8 @@ snapshots      item_id, ts, price, rap, listing_count, sales_total, source
 listings       snapshot_id, item_id, ts, rank, price, listing_key, seller
 listing_events listing_key, price, first_seen, vanished_at, lifetime_ms
 item_stats     lowest, lowest_at, previous_lowest, highest, highest_at, samples
+sales          item_id, ts, price, old_rap, new_rap, uaid, source
+item_meta      value, default_value, rap, demand, trend, projected, hyped, rare
 alerts         item_id, ts, level, type, price, reference_price, message
 notifications  alert_id, ts, channel, status, detail
 ```
@@ -294,18 +339,20 @@ notifications you configure.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Twilio credentials |
 | `ALERT_PHONE_TO` | the number to call |
 | `WATCHER_PHONE_ENABLED=1` | turns the phone layer on |
+| `WATCHER_ROLIMONS=0` | turns the Rolimons layer off |
 | `WATCHER_LOG_LEVEL` | `debug` / `info` / `warn` / `error` / `silent` |
 
 ## Tests
 
 ```bash
-npm test        # node --test, 56 tests, no network
+npm test        # node --test, 76 tests, no network
 ```
 
 The suite covers the store, the alert rules and their cooldowns, the message
 formats, the intraday hypothesis test (including that it reports "no pattern"
-on pattern-free data), the Roblox source against recorded API shapes, every
-notification channel, the phone guardrails and the HTTP API.
+on pattern-free data), the Roblox and Rolimons sources against recorded API
+shapes (array layouts, the RAP→price formula, caching and rate-limit
+fallbacks), every notification channel, the phone guardrails and the HTTP API.
 
 ## Philosophy
 

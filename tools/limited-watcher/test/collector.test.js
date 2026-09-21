@@ -112,3 +112,98 @@ test("disabled items are skipped", async () => {
   assert.deepEqual(await collector.collectAll(), []);
   assert.equal(store.latestSnapshot(1), null);
 });
+
+test("Rolimons enrichment is fetched once per round and stored per item", async () => {
+  const store = memoryStore();
+  store.upsertItem({ id: 1365767, name: "8-Bit Tabby Cat", target: 7300, buyZone: 7000, critical: 6500 });
+  store.upsertItem({ id: 1285307, name: "Fall Fairy", target: 3900, buyZone: 3700 });
+  const config = testConfig({ poll: { spacingMs: 0 } });
+
+  let detailCalls = 0;
+  let activityCalls = 0;
+  const rolimons = {
+    name: "rolimons",
+    async itemDetails() {
+      detailCalls += 1;
+      return new Map([
+        [
+          1365767,
+          {
+            id: 1365767,
+            name: "8-Bit Tabby Cat",
+            value: 8100,
+            rap: 7353,
+            demand: "High",
+            trend: "Stable",
+            projected: false,
+            hyped: false,
+            rare: true,
+            acronym: "8BIT",
+          },
+        ],
+      ]);
+    },
+    async recentSales() {
+      activityCalls += 1;
+      return [
+        { ts: 1000, itemId: 1365767, price: 6950, oldRap: 7360, newRap: 7319, uaid: "u1" },
+        { ts: 2000, itemId: 1365767, price: 7800, oldRap: 7319, newRap: 7367, uaid: "u2" },
+      ];
+    },
+  };
+
+  const collector = new Collector({
+    store,
+    config,
+    // 7,100 is 12.3% below the 8,100 community value.
+    source: scriptedSource([7100]),
+    notifier: createNotifier({ store, config, channels: {} }),
+    rolimons,
+  });
+
+  const saleEvents = [];
+  collector.on("sales", ({ sales }) => saleEvents.push(sales.length));
+
+  const first = await collector.collectAll();
+  assert.equal(detailCalls, 1, "one details request covers the whole watchlist");
+  assert.equal(activityCalls, 1);
+
+  const meta = store.getItemMeta(1365767);
+  assert.equal(meta.value, 8100);
+  assert.equal(meta.demand, "High");
+  assert.equal(meta.rare, true);
+  assert.equal(store.getItemMeta(1285307), null, "items Rolimons does not know are left alone");
+  assert.deepEqual(saleEvents, [2]);
+
+  const types = first.find((entry) => entry.item.id === 1365767).alerts.map((alert) => alert.type);
+  assert.ok(types.includes("sale_in_zone"), `expected a sale-in-zone alert, got ${types.join(", ")}`);
+  assert.ok(types.includes("value_gap"), `expected a value-gap alert, got ${types.join(", ")}`);
+
+  await collector.collectAll();
+  assert.equal(store.salesWindow(1365767, 0).count, 2, "the repeated feed does not duplicate sales");
+});
+
+test("a failing Rolimons layer never blocks a collection round", async () => {
+  const store = memoryStore();
+  store.upsertItem({ id: 1365767, name: "8-Bit Tabby Cat" });
+  const config = testConfig();
+  const collector = new Collector({
+    store,
+    config,
+    source: scriptedSource([7900]),
+    notifier: createNotifier({ store, config, channels: {} }),
+    rolimons: {
+      name: "rolimons",
+      itemDetails: async () => {
+        throw new Error("rolimons is down");
+      },
+      recentSales: async () => {
+        throw new Error("rolimons is down");
+      },
+    },
+  });
+
+  const results = await collector.collectAll();
+  assert.equal(results.length, 1);
+  assert.equal(store.latestSnapshot(1365767).price, 7900);
+});

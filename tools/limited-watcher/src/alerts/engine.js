@@ -11,6 +11,8 @@
  *   percent_drop  price is N% below the high of a window (default 24h)
  *   rapid_drop    price fell N% inside a short window (default 20 min)
  *   smart         below the 24h average with several cheap listings stacked up
+ *   value_gap     price is well below the Rolimons community value
+ *   sale_in_zone  an observed sale happened inside the user's buy zone
  *   price_move    ordinary movement, so the 🟢 watch feed is not empty
  */
 
@@ -31,11 +33,15 @@ export function changePercent(from, to) {
  *   window24h: {low:number|null, high:number|null, average:number|null, samples:number},
  *   rapidReference: {ts:number, price:number}|null,
  *   listings?: Array<{price:number}>,
+ *   meta?: {value:number|null, projected:boolean, demand:string|null,
+ *           trend:string|null}|null,
+ *   newSales?: Array<{ts:number, price:number}>,
  *   config: any,
  * }} context
  */
 export function evaluate(context) {
   const { item, snapshot, previous, statsBefore, window24h, rapidReference, config } = context;
+  const meta = context.meta ?? null;
   const settings = config.alerts;
   const price = snapshot.price;
   const candidates = [];
@@ -136,6 +142,50 @@ export function evaluate(context) {
     }
   }
 
+  // --- below the Rolimons community value --------------------------------
+  const valueGap = settings.valueGap;
+  if (valueGap?.enabled && meta?.value) {
+    const skipProjected = valueGap.ignoreProjected && meta.projected;
+    const gap = changePercent(meta.value, price);
+    if (!skipProjected && gap <= -valueGap.percent) {
+      candidates.push({
+        type: "value_gap",
+        level: gap <= -valueGap.percent * 2 ? "buy_zone" : "interesting",
+        price,
+        referencePrice: meta.value,
+        changePercent: gap,
+        message:
+          `${item.name} is ${Math.abs(gap).toFixed(1)}% below its Rolimons value of ` +
+          `${meta.value.toLocaleString("en-US")} R$` +
+          (meta.demand ? ` (demand: ${meta.demand}` : "") +
+          (meta.demand && meta.trend ? `, trend: ${meta.trend})` : meta.demand ? ")" : ""),
+        payload: { value: meta.value, demand: meta.demand, trend: meta.trend, isRecordLow },
+      });
+    }
+  }
+
+  // --- a copy actually sold inside the buy zone --------------------------
+  const zoneFloor = item.buyZone ?? item.target ?? null;
+  const newSales = context.newSales ?? [];
+  if (settings.saleInZone?.enabled && zoneFloor !== null && newSales.length) {
+    const inZone = newSales.filter((sale) => sale.price <= zoneFloor);
+    if (inZone.length) {
+      const cheapest = inZone.reduce((best, sale) => (sale.price < best.price ? sale : best), inZone[0]);
+      candidates.push({
+        type: "sale_in_zone",
+        level: "interesting",
+        price: cheapest.price,
+        referencePrice: zoneFloor,
+        changePercent: changePercent(zoneFloor, cheapest.price),
+        message:
+          `${inZone.length === 1 ? "A copy" : `${inZone.length} copies`} of ${item.name} just sold at ` +
+          `${cheapest.price.toLocaleString("en-US")} R$, inside your zone of ` +
+          `${zoneFloor.toLocaleString("en-US")} R$. The market is trading where you want to buy.`,
+        payload: { sales: inZone.length, zone: zoneFloor, currentPrice: price, isRecordLow },
+      });
+    }
+  }
+
   // --- ordinary movement -------------------------------------------------
   if (previous && previous.price) {
     const move = changePercent(previous.price, price);
@@ -151,7 +201,12 @@ export function evaluate(context) {
     }
   }
 
-  return candidates.map((candidate) => ({ ...candidate, itemId: item.id, ts: snapshot.ts }));
+  return candidates.map((candidate) => ({
+    ...candidate,
+    itemId: item.id,
+    ts: snapshot.ts,
+    payload: { ...(candidate.payload ?? {}), projected: meta?.projected ?? false },
+  }));
 }
 
 const LEVEL_ORDER = ["watch", "interesting", "buy_zone", "critical"];
@@ -166,9 +221,10 @@ export class AlertEngine {
   /**
    * Evaluate one fresh snapshot and persist the alerts that survive dedupe.
    * `statsBefore` must be read before the snapshot is inserted.
-   * @param {{item:any, snapshot:any, statsBefore:any, previous:any}} context
+   * @param {{item:any, snapshot:any, statsBefore:any, previous:any,
+   *          meta?:any, newSales?:Array<any>}} context
    */
-  run({ item, snapshot, statsBefore, previous }) {
+  run({ item, snapshot, statsBefore, previous, meta, newSales }) {
     const settings = this.config.alerts;
     const now = snapshot.ts;
     const windowMs = settings.percentDropWindowHours * 3600_000;
@@ -186,6 +242,8 @@ export class AlertEngine {
       window24h,
       rapidReference: rapidReference && rapidReference.ts < now ? rapidReference : null,
       listings: snapshot.listings ?? [],
+      meta: meta ?? this.store.getItemMeta(item.id),
+      newSales: newSales ?? [],
       config: this.config,
     });
 

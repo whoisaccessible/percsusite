@@ -57,12 +57,16 @@ function buildState(store, config) {
     const latest = store.latestSnapshot(item.id);
     const stats = store.getStats(item.id);
     const day = store.window(item.id, now - 24 * 3600_000, now);
+    const meta = store.getItemMeta(item.id);
     return {
       ...item,
       latest,
       stats,
+      meta,
       window24h: day,
       listings: store.latestListings(item.id, 10),
+      lastSale: store.salesSince(item.id, 0, 1)[0] ?? null,
+      sales24h: store.salesWindow(item.id, now - 24 * 3600_000, now),
       zone: currentZone(item, latest?.price ?? null),
     };
   });
@@ -79,6 +83,10 @@ function buildState(store, config) {
       lastCall: store.lastNotification("phone")?.ts ?? null,
     },
     poll: { intervalSeconds: config.poll.intervalSeconds, source: config.source.type },
+    rolimons: {
+      enabled: Boolean(config.rolimons?.enabled),
+      trackSales: config.rolimons?.trackSales !== false,
+    },
   };
 }
 
@@ -196,6 +204,14 @@ export function createDashboardServer({ store, config, collector, notifier }) {
         const windowMs = rangeToMs(range);
         const since = windowMs === Number.MAX_SAFE_INTEGER ? 0 : Date.now() - windowMs;
         sendJson(response, 200, { range, snapshots: store.history(itemId, since) });
+        return;
+      }
+      if (sub === "sales" && method === "GET") {
+        const range = url.searchParams.get("range") ?? "7d";
+        const windowMs = rangeToMs(range);
+        const since = windowMs === Number.MAX_SAFE_INTEGER ? 0 : Date.now() - windowMs;
+        const limit = Math.min(Number(url.searchParams.get("limit") ?? 100), 500);
+        sendJson(response, 200, { range, sales: store.salesSince(itemId, since, limit) });
         return;
       }
       if (sub === "analytics" && method === "GET") {

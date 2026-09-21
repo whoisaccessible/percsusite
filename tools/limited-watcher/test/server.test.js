@@ -16,6 +16,20 @@ before(async () => {
   const now = Date.now();
   seed(store, 1365767, [7900, 7850, 7700, 7280], { start: now - 3 * 3600_000, stepMs: 3600_000 });
 
+  store.upsertItemMeta(1365767, {
+    value: 8100,
+    rap: 7353,
+    demand: "High",
+    trend: "Stable",
+    rare: true,
+    projected: false,
+    acronym: "8BIT",
+  });
+  store.insertSales(1365767, [
+    { ts: now - 3600_000, price: 6950, oldRap: 7360, newRap: 7319, uaid: "u1" },
+    { ts: now - 1800_000, price: 7800, oldRap: 7319, newRap: 7367, uaid: "u2" },
+  ]);
+
   const config = testConfig({ server: { enabled: true, host: "127.0.0.1", port: 0, token: null } });
   dashboard = createDashboardServer({ store, config });
   const server = await dashboard.listen();
@@ -36,6 +50,30 @@ test("GET /api/state describes the watchlist", async () => {
   assert.equal(item.zone, "target", "7280 is inside the watch zone but above the buy zone");
   assert.equal(item.stats.lowest, 7280);
   assert.equal(state.phone.enabled, false);
+  assert.equal(item.meta.value, 8100, "the Rolimons value rides along");
+  assert.equal(item.meta.demand, "High");
+  assert.equal(item.sales24h.count, 2);
+  assert.equal(item.lastSale.price, 7800, "the newest observed sale");
+  assert.equal(state.rolimons.enabled, true);
+});
+
+test("analytics carry the community value and the observed sales", async () => {
+  const analytics = await (await fetch(`${base}/api/items/1365767/analytics?range=7d`)).json();
+  assert.equal(analytics.meta.value, 8100);
+  assert.equal(analytics.valueGap.value, 8100);
+  assert.ok(analytics.valueGap.percent < 0, "7,280 is below the 8,100 value");
+  assert.equal(analytics.saleVelocity["24h"].count, 2);
+  assert.equal(analytics.saleVelocity["7d"].inZone, 1, "one sale landed in the buy zone");
+  assert.equal(analytics.sales.length, 2);
+});
+
+test("sales have their own endpoint with a range", async () => {
+  const all = await (await fetch(`${base}/api/items/1365767/sales?range=24h`)).json();
+  assert.equal(all.sales.length, 2);
+  assert.equal(all.sales[0].price, 7800, "newest first");
+
+  const narrow = await (await fetch(`${base}/api/items/1365767/sales?range=1h`)).json();
+  assert.equal(narrow.sales.length, 1);
 });
 
 test("history respects the requested range", async () => {

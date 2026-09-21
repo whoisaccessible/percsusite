@@ -49,6 +49,21 @@ export const DEFAULTS = {
     cookie: null,
     retries: 2,
   },
+  /** Rolimons: community values plus the public sale feed. Read only. */
+  rolimons: {
+    enabled: true,
+    /** Community values per limited (one request covers every item). */
+    itemDetailsUrl: "https://www.rolimons.com/itemapi/itemdetails",
+    /** The public sale activity feed, used to recover real sale prices. */
+    activityUrl: "https://www.rolimons.com/api/activity",
+    /** Rolimons documents 1 request/minute for item details and caches the
+     *  response, so refreshing values every 5 minutes is plenty. */
+    itemDetailsIntervalSeconds: 300,
+    activityIntervalSeconds: 60,
+    timeoutMs: 15000,
+    /** Store observed sales for recent-sales and sales-based velocity. */
+    trackSales: true,
+  },
   server: {
     enabled: true,
     host: "127.0.0.1",
@@ -67,6 +82,12 @@ export const DEFAULTS = {
     /** Smart alert: price this far below the 24h average, with at least
      *  `minCheapListings` listings within `listingBandPercent` of the low. */
     smart: { enabled: true, belowAveragePercent: 5, minCheapListings: 3, listingBandPercent: 1.5 },
+    /** Price this far below the Rolimons community value. Projected items
+     *  are skipped by default: their value is exactly what is unreliable. */
+    valueGap: { enabled: true, percent: 10, ignoreProjected: true },
+    /** Someone else's copy sold at or below your buy zone: the market is
+     *  trading where you want to buy, even if no listing is left. */
+    saleInZone: { enabled: true },
     /** Per level: minutes before the same alert type may fire again. */
     cooldownMinutes: { watch: 120, interesting: 60, buy_zone: 30, critical: 10 },
   },
@@ -152,6 +173,7 @@ function envOverrides(config) {
   const env = process.env;
   const phone = config.notifications.phone;
   if (env.ROBLOSECURITY) config.source.cookie = env.ROBLOSECURITY;
+  if (env.WATCHER_ROLIMONS === "0") config.rolimons.enabled = false;
   if (env.WATCHER_PORT) config.server.port = Number(env.WATCHER_PORT);
   if (env.WATCHER_TOKEN) config.server.token = env.WATCHER_TOKEN;
   if (env.WATCHER_WEBHOOK_URL) {
@@ -214,8 +236,12 @@ export function validateConfig(config) {
   if (config.source.type === "roblox" && !config.source.cookie) {
     warnings.push(
       "no Roblox cookie set: reseller listings are unavailable, the collector " +
-        "falls back to catalog/resale endpoints (lowest price and RAP only)",
+        "falls back to catalog/resale endpoints (lowest price and RAP only)" +
+        (config.rolimons.enabled ? "; Rolimons still supplies values and observed sales" : ""),
     );
+  }
+  if (config.rolimons.enabled && config.rolimons.itemDetailsIntervalSeconds < 60) {
+    errors.push("rolimons.itemDetailsIntervalSeconds must be at least 60 (their documented limit)");
   }
   return { errors, warnings };
 }

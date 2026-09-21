@@ -51,6 +51,16 @@ async function api(path, options = {}) {
 
 // ---------------------------------------------------------------- rendering
 
+/** Rolimons flags, shown next to the item name. */
+function metaTags(meta) {
+  if (!meta) return "";
+  const tags = [];
+  if (meta.projected) tags.push('<span class="tag projected">projected</span>');
+  if (meta.rare) tags.push('<span class="tag rare">rare</span>');
+  if (meta.hyped) tags.push('<span class="tag hyped">hyped</span>');
+  return tags.join("");
+}
+
 function renderItems() {
   const container = $("#items");
   if (!state.items.length) {
@@ -64,15 +74,17 @@ function renderItems() {
       const selected = item.id === state.selectedId ? " selected" : "";
       return `
         <article class="item-card zone-${zone}${selected}" data-id="${item.id}">
-          <h3>${escapeHtml(item.name)}</h3>
+          <h3>${escapeHtml(item.name)}${metaTags(item.meta)}</h3>
           <div class="price">${robux(price)} <small>${ago(item.latest?.ts)}</small></div>
           <div class="row"><span>RAP</span><span>${robux(item.latest?.rap)}</span></div>
+          <div class="row"><span>Value</span><span>${robux(item.meta?.value)}</span></div>
           <div class="row"><span>Lowest observed</span><span>${robux(item.stats?.lowest)}</span></div>
           <div class="row"><span>24h high</span><span>${robux(item.window24h?.high)}</span></div>
           <div class="row"><span>Target</span><span>${robux(item.target)}</span></div>
           <div class="row"><span>Buy zone</span><span>${robux(item.buyZone)}</span></div>
           <div class="row"><span>Critical</span><span>${robux(item.critical)}</span></div>
           <div class="row"><span>Listings</span><span>${item.latest?.listingCount ?? "—"}</span></div>
+          <div class="row"><span>Sold 24h</span><span>${item.sales24h?.count ?? 0}</span></div>
         </article>`;
     })
     .join("");
@@ -96,10 +108,14 @@ function renderAlerts() {
 }
 
 function renderStats(analytics) {
-  const { item, latest, stats, window24h, changes } = analytics;
+  const { item, latest, stats, window24h, changes, meta } = analytics;
   const rows = [
     ["Current", robux(latest?.price)],
     ["RAP", robux(latest?.rap)],
+    ["Rolimons value", robux(meta?.value)],
+    ["vs value", analytics.valueGap ? pct(analytics.valueGap.percent) : "—"],
+    ["Demand", meta?.demand ?? "—"],
+    ["Trend", meta?.trend ?? "—"],
     ["Lowest observed", robux(stats?.lowest)],
     ["Highest observed", robux(stats?.highest)],
     ["24h high", robux(window24h?.high)],
@@ -229,13 +245,23 @@ function renderDistribution(distribution) {
     .join("")}</div>`;
 }
 
-function renderVelocity(velocity) {
+function renderVelocity(velocity, saleVelocity) {
+  const sales = saleVelocity?.["24h"];
+  const sales7d = saleVelocity?.["7d"];
+  const salesRows = sales
+    ? `<div class="row"><span>Sales seen (24h)</span><span>${sales.count}</span></div>
+       <div class="row"><span>Sales per hour (24h)</span><span>${sales.perHour}</span></div>
+       <div class="row"><span>Median sale (24h)</span><span>${robux(sales.medianPrice)}</span></div>
+       <div class="row"><span>Sold in your zone (7d)</span><span>${sales7d?.inZone ?? 0} of ${sales7d?.count ?? 0}</span></div>`
+    : "";
   if (!velocity.observed) {
     $("#velocity").innerHTML =
-      '<p class="muted">No listing disappearances recorded yet. Needs a Roblox cookie to read the order book.</p>';
+      salesRows +
+      '<p class="muted">Listing lifetimes need a Roblox cookie; the sale numbers above come from Rolimons.</p>';
     return;
   }
   $("#velocity").innerHTML = `
+    ${salesRows}
     <div class="row"><span>Listings gone (7d)</span><span>${velocity.observed}</span></div>
     <div class="row"><span>Median time on market</span><span>${humanDuration(velocity.medianLifetimeMs)}</span></div>
     <div class="row"><span>Fastest</span><span>${humanDuration(velocity.fastestMs)}</span></div>
@@ -258,6 +284,25 @@ function renderListings(listings) {
       .join("")}</tbody></table>`;
 }
 
+function renderSales(sales, zone) {
+  if (!sales?.length) {
+    $("#sales").innerHTML =
+      '<p class="muted">No sales recorded yet. They appear once Rolimons reports a sale for this item.</p>';
+    return;
+  }
+  $("#sales").innerHTML = `<table>
+    <thead><tr><th>When</th><th>Price</th><th>RAP</th></tr></thead>
+    <tbody>${sales
+      .slice(0, 12)
+      .map(
+        (sale) =>
+          `<tr><td>${ago(sale.ts)}</td><td${
+            zone && sale.price <= zone ? ' style="color:var(--buy)"' : ""
+          }>${robux(sale.price)}</td><td>${robux(sale.oldRap)} → ${robux(sale.newRap)}</td></tr>`,
+      )
+      .join("")}</tbody></table>`;
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
@@ -271,7 +316,8 @@ async function loadState() {
   renderItems();
   renderAlerts();
   $("#status").textContent =
-    `source: ${data.poll.source} · every ${data.poll.intervalSeconds}s · ${data.items.length} item(s)`;
+    `source: ${data.poll.source}${data.rolimons?.enabled ? " + rolimons" : ""} · ` +
+    `every ${data.poll.intervalSeconds}s · ${data.items.length} item(s)`;
   $("#phone-status").textContent = data.phone.enabled
     ? `📞 phone alerts on (${data.phone.provider}, ≥ ${data.phone.minLevel}) · ${data.phone.callsToday}/${data.phone.maxCallsPerDay} calls today`
     : "📞 phone alerts off";
@@ -287,13 +333,14 @@ async function loadDetail() {
     api(`/api/items/${state.selectedId}/history?range=${state.range}`),
   ]);
   $("#detail-panel").hidden = false;
-  $("#detail-title").textContent = analytics.item.name;
+  $("#detail-title").innerHTML = `${escapeHtml(analytics.item.name)}${metaTags(analytics.meta)}`;
   renderStats(analytics);
   renderChart(history.snapshots, analytics.item);
   renderHourly(analytics.hourly);
   renderDistribution(analytics.distribution);
-  renderVelocity(analytics.velocity);
+  renderVelocity(analytics.velocity, analytics.saleVelocity);
   renderListings(analytics.listings);
+  renderSales(analytics.sales, analytics.item.buyZone ?? analytics.item.target ?? null);
   // form.elements, not form.target: a form's `target` property is its HTML
   // target attribute, not the input named "target".
   const fields = $("#threshold-form").elements;

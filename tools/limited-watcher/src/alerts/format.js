@@ -91,7 +91,12 @@ export function formatAlert(alert, item) {
     }
 
     case "smart":
+    case "value_gap":
+    case "sale_in_zone":
       lines.push(`${emoji} ${name}`, "", alert.message ?? "");
+      if (alert.type === "value_gap") {
+        lines.push("", `Current: ${robux(alert.price)}`, `Rolimons value: ${robux(alert.referencePrice)}`);
+      }
       break;
 
     default:
@@ -101,6 +106,9 @@ export function formatAlert(alert, item) {
 
   if (alert.payload?.isRecordLow && alert.type !== "record_low") {
     lines.push("", "New recorded low.");
+  }
+  if (alert.payload?.projected) {
+    lines.push("", "⚠️ Rolimons flags this item as projected - treat its value with suspicion.");
   }
   return lines.join("\n").trim();
 }
@@ -116,6 +124,10 @@ export function formatHeadline(alert, item) {
       return `⚠️ ${name} ${percent(alert.changePercent)} in ${duration(alert.payload?.windowMs ?? 0)}`;
     case "percent_drop":
       return `${emoji} ${name} ${percent(alert.changePercent)} from ${alert.payload?.windowHours ?? 24}h high`;
+    case "value_gap":
+      return `${emoji} ${name} ${percent(alert.changePercent)} vs Rolimons value ${robux(alert.referencePrice)}`;
+    case "sale_in_zone":
+      return `${emoji} ${name} sold at ${robux(alert.price)} - inside your zone`;
     default:
       return `${emoji} ${name} ${robux(alert.price)}`;
   }
@@ -150,6 +162,13 @@ export function formatSpoken(alert, item) {
         `Price alert. ${name} reached your ${(alert.payload?.zone ?? "target").replace("_", " ")} ` +
         `at ${price} robux.`
       );
+    case "value_gap":
+      return (
+        `Price alert. ${name} is ${Math.abs(alert.changePercent ?? 0).toFixed(1)} percent below its ` +
+        `Rolimons value, currently ${price} robux.`
+      );
+    case "sale_in_zone":
+      return `Price alert. A copy of ${name} just sold at ${price} robux, inside your buy zone.`;
     default:
       return `Price alert. ${name} is now ${price} robux.`;
   }

@@ -8,6 +8,8 @@ import {
   changeOver,
   median,
   quantile,
+  saleVelocity,
+  valueGap,
 } from "../src/analytics.js";
 import { generateSeries } from "../src/sources/simulator.js";
 
@@ -108,4 +110,35 @@ test("change over a window needs at least two points", () => {
   ];
   assert.equal(changeOver(snapshots, 2 * 3600_000, now).percent, -5);
   assert.equal(changeOver([{ ts: now, price: 100 }], 3600_000, now), null);
+});
+
+test("sale velocity summarises the sales seen in a window", () => {
+  const now = 10_000_000_000;
+  const sales = [
+    { ts: now - 1000, price: 6900 },
+    { ts: now - 3600_000, price: 7100 },
+    { ts: now - 12 * 3600_000, price: 7300 },
+    { ts: now - 5 * 24 * 3600_000, price: 8000 },
+  ];
+  const day = saleVelocity(sales, { now, zone: 7000 });
+  assert.equal(day.count, 3, "the five-day-old sale is outside the 24h window");
+  assert.equal(day.medianPrice, 7100);
+  assert.equal(day.low, 6900);
+  assert.equal(day.inZone, 1, "one sale happened at or below the buy zone");
+
+  const week = saleVelocity(sales, { now, windowMs: 7 * 24 * 3600_000, zone: 7000 });
+  assert.equal(week.count, 4);
+  assert.equal(saleVelocity([], { now }).count, 0);
+});
+
+test("the value gap is relative to the community value, and skips projected items", () => {
+  assert.deepEqual(valueGap(7000, { value: 8000, projected: false }), {
+    value: 8000,
+    percent: -12.5,
+    projected: false,
+  });
+  assert.equal(valueGap(7000, { value: null }), null);
+  assert.equal(valueGap(null, { value: 8000 }), null);
+  assert.equal(valueGap(7000, { value: 8000, projected: true }, { ignoreProjected: true }), null);
+  assert.equal(valueGap(7000, { value: 8000, projected: true }).projected, true, "otherwise it is flagged");
 });

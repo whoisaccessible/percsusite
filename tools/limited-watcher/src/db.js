@@ -119,6 +119,37 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS idx_alerts_item_ts ON alerts(item_id, ts);
 CREATE INDEX IF NOT EXISTS idx_alerts_type_ts ON alerts(item_id, type, ts);
 
+-- Sales observed through Rolimons' activity feed. One row per sale; the
+-- Rolimons user asset id plus the timestamp keeps re-polls idempotent.
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL,
+  ts INTEGER NOT NULL,
+  price INTEGER NOT NULL,
+  old_rap INTEGER,
+  new_rap INTEGER,
+  uaid TEXT,
+  source TEXT,
+  UNIQUE(item_id, uaid, ts)
+);
+CREATE INDEX IF NOT EXISTS idx_sales_item_ts ON sales(item_id, ts);
+
+-- Community valuation from Rolimons: value, demand, trend and the flags.
+CREATE TABLE IF NOT EXISTS item_meta (
+  item_id INTEGER PRIMARY KEY,
+  value INTEGER,
+  default_value INTEGER,
+  rap INTEGER,
+  demand TEXT,
+  trend TEXT,
+  projected INTEGER NOT NULL DEFAULT 0,
+  hyped INTEGER NOT NULL DEFAULT 0,
+  rare INTEGER NOT NULL DEFAULT 0,
+  acronym TEXT,
+  source TEXT,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   alert_id INTEGER REFERENCES alerts(id) ON DELETE CASCADE,
@@ -141,7 +172,10 @@ export class Store {
     this.db.exec("PRAGMA foreign_keys = ON");
     this.db.exec(SCHEMA);
     this.db
-      .prepare("INSERT INTO meta(key, value) VALUES('schema_version', '1') ON CONFLICT(key) DO NOTHING")
+      .prepare(
+        "INSERT INTO meta(key, value) VALUES('schema_version', '2') " +
+          "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
       .run();
   }
 
@@ -233,6 +267,8 @@ export class Store {
     this.db.prepare("DELETE FROM listings WHERE item_id = ?").run(id);
     this.db.prepare("DELETE FROM listing_events WHERE item_id = ?").run(id);
     this.db.prepare("DELETE FROM alerts WHERE item_id = ?").run(id);
+    this.db.prepare("DELETE FROM sales WHERE item_id = ?").run(id);
+    this.db.prepare("DELETE FROM item_meta WHERE item_id = ?").run(id);
     const result = this.db.prepare("DELETE FROM items WHERE id = ?").run(id);
     return result.changes > 0;
   }
@@ -459,6 +495,134 @@ export class Store {
         vanishedAt: row.vanished_at,
         lifetimeMs: row.lifetime_ms,
       }));
+  }
+
+  // --------------------------------------------------------------- sales
+
+  /**
+   * Store observed sales. Already-known sales are ignored, so the caller can
+   * hand over the whole feed every round; only the new ones come back.
+   * @param {number} itemId
+   * @param {Array<{ts:number, price:number, oldRap?:number|null,
+   *                newRap?:number|null, uaid?:string|number|null}>} sales
+   * @param {string} [source]
+   */
+  insertSales(itemId, sales, source = "rolimons") {
+    const insert = this.db.prepare(
+      `INSERT OR IGNORE INTO sales (item_id, ts, price, old_rap, new_rap, uaid, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const inserted = [];
+    for (const sale of sales) {
+      const result = insert.run(
+        itemId,
+        sale.ts,
+        sale.price,
+        sale.oldRap ?? null,
+        sale.newRap ?? null,
+        sale.uaid === null || sale.uaid === undefined ? null : String(sale.uaid),
+        source,
+      );
+      if (result.changes > 0) inserted.push(sale);
+    }
+    return inserted;
+  }
+
+  /** @param {number} itemId @param {number} sinceMs */
+  salesSince(itemId, sinceMs, limit = 200) {
+    return this.db
+      .prepare(`SELECT * FROM sales WHERE item_id = ? AND ts >= ? ORDER BY ts DESC LIMIT ?`)
+      .all(itemId, sinceMs, limit)
+      .map((row) => ({
+        id: row.id,
+        itemId: row.item_id,
+        ts: row.ts,
+        price: row.price,
+        oldRap: row.old_rap,
+        newRap: row.new_rap,
+        uaid: row.uaid,
+        source: row.source,
+      }));
+  }
+
+  /** Aggregate of observed sales in a window. */
+  salesWindow(itemId, sinceMs, untilMs = Date.now()) {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count, MIN(price) AS low, MAX(price) AS high, AVG(price) AS avg
+         FROM sales WHERE item_id = ? AND ts >= ? AND ts <= ?`,
+      )
+      .get(itemId, sinceMs, untilMs);
+    return {
+      count: row?.count ?? 0,
+      low: row?.low ?? null,
+      high: row?.high ?? null,
+      average: row?.avg ?? null,
+    };
+  }
+
+  // ----------------------------------------------------------- item meta
+
+  /**
+   * @param {number} itemId
+   * @param {{value?:number|null, defaultValue?:number|null, rap?:number|null,
+   *          demand?:string|null, trend?:string|null, projected?:boolean,
+   *          hyped?:boolean, rare?:boolean, acronym?:string|null}} meta
+   */
+  upsertItemMeta(itemId, meta, source = "rolimons") {
+    this.db
+      .prepare(
+        `INSERT INTO item_meta (item_id, value, default_value, rap, demand, trend,
+           projected, hyped, rare, acronym, source, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(item_id) DO UPDATE SET
+           value = excluded.value,
+           default_value = excluded.default_value,
+           rap = excluded.rap,
+           demand = excluded.demand,
+           trend = excluded.trend,
+           projected = excluded.projected,
+           hyped = excluded.hyped,
+           rare = excluded.rare,
+           acronym = excluded.acronym,
+           source = excluded.source,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        itemId,
+        meta.value ?? null,
+        meta.defaultValue ?? null,
+        meta.rap ?? null,
+        meta.demand ?? null,
+        meta.trend ?? null,
+        meta.projected ? 1 : 0,
+        meta.hyped ? 1 : 0,
+        meta.rare ? 1 : 0,
+        meta.acronym ?? null,
+        source,
+        Date.now(),
+      );
+    return this.getItemMeta(itemId);
+  }
+
+  /** @param {number} itemId */
+  getItemMeta(itemId) {
+    const row = this.db.prepare("SELECT * FROM item_meta WHERE item_id = ?").get(itemId);
+    if (!row) return null;
+    return {
+      itemId: row.item_id,
+      value: row.value,
+      defaultValue: row.default_value,
+      rap: row.rap,
+      demand: row.demand,
+      trend: row.trend,
+      projected: row.projected === 1,
+      hyped: row.hyped === 1,
+      rare: row.rare === 1,
+      acronym: row.acronym,
+      source: row.source,
+      updatedAt: row.updated_at,
+    };
   }
 
   // -------------------------------------------------------------- stats
